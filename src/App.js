@@ -1,149 +1,144 @@
-import React, { useState, useEffect } from "react";
-import { ethers } from "ethers";
-import { UserVaultABI } from "./contract/contractABI";
-import { CONTRACT_ADDRESS } from "./contract/contractConfig";
-
-import LoggedOutHome from "./LoggedOutHome";
-import LoggedInHome from "./LoggedInHome";
-import RegisterPage from "./register/RegisterPage";
-import LoginPage from "./login/LoginPage";
-import UserInfoPage from "./user/UserInfoPage";
-import ChangePasswordPage from "./user/ChangePasswordPage"; 
-import RechargePage from "./user/RechargePage";
-import WithdrawPage from "./user/WithdrawPage";
+import React, { useState, useEffect } from 'react';
+import { BrowserRouter as Router, Route, Routes, Navigate, useNavigate } from 'react-router-dom';
+import LoggedOutHome from './LoggedOutHome';
+import LoggedInHome from './LoggedInHome';
+import LoginPage from './login/LoginPage';
+import RegisterPage from './register/RegisterPage';
+import ChangePasswordPage from './user/ChangePasswordPage';
+import UserInfoPage from './user/UserInfoPage';
+import RechargePage from './user/RechargePage';
 import GamePage from "./game/GamePage";
+import WithdrawPage from './user/WithdrawPage';
 import Game1Page from "./gomoku/Game1Page";
+import { initEthers, getContracts } from './contract/contractService';
+import { ethers } from 'ethers';
 
-function App() {
-  const [page, setPage] = useState("home"); 
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [userInfo, setUserInfo] = useState(null);
 
-  // Check login status
-  const checkLoginStatus = async () => {
-    if (!window.ethereum) return;
+const AppContent = () => {
+    const [isLoggedIn, setIsLoggedIn] = useState(false);
+    const [userAddress, setUserAddress] = useState('');
+    const [balance, setBalance] = useState("0");
+    const [userInfo, setUserInfo] = useState(null);
+    const navigate = useNavigate();
 
-    try {
-      await window.ethereum.request({ method: "eth_requestAccounts" });
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const signer = provider.getSigner();
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, UserVaultABI, signer);
+    // 在应用加载时检查登录状态和网络
+    useEffect(() => {
+        const initialize = async () => {
+            if (window.ethereum) {
+                try {
+                    const { provider, userVaultContract } = await initEthers();
 
-      const status = await contract.checkLoginStatus();
-      console.log("Login status:", status); 
-      setLoggedIn(status);
+                    // 检查网络并提示切换
+                    const { chainId } = await provider.getNetwork();
+                    if (chainId !== 11155111) { // Sepolia chainId
+                        await window.ethereum.request({
+                            method: 'wallet_switchEthereumChain',
+                            params: [{ chainId: '0x' + (11155111).toString(16) }],
+                        });
+                    }
 
-      if (status) {
-        const info = await contract.getUserInfo();
-        setUserInfo({
-          username: info[0],
-          balance: info[1].toString(),
-          frozen: info[2],
-        });
-      }
-    } catch (err) {
-      console.error("Failed to check login status:", err);
-      setLoggedIn(false);
-    }
-  };
+                    // 检查合约登录状态
+                    const status = await userVaultContract.checkLoginStatus();
+                    if (status) {
+                        const accounts = await provider.listAccounts();
+                        if (accounts.length > 0) {
+                            handleLoginSuccess(accounts[0]);
+                        }
+                    }
+                } catch (error) {
+                    console.error("Initialization failed:", error);
+                }
+            }
+        };
 
-  useEffect(() => {
-    checkLoginStatus();
-  }, []);
+        initialize();
 
-  // Play button event
-  const handlePlay = () => {
-    if (!loggedIn) {
-      alert("Please login first");
-      return;
-    }
-    setPage("game"); // Navigate to game page
-  };
+        // 监听账户切换事件
+        const handleAccountsChanged = (accounts) => {
+            if (accounts.length === 0) {
+                handleLogout();
+            } else {
+                setUserAddress(accounts[0]);
+                // 如果需要，可以在这里重新获取用户信息
+            }
+        };
 
-  return (
-    <>
-      {page === "home" && (
-        loggedIn ? (
-          <LoggedInHome 
-            userInfo={userInfo} 
-            onPlayClick={handlePlay} 
-            onUserInfoClick={() => setPage("userInfo")} // ✅ Click user info → navigate
-          />
-        ) : (
-          <LoggedOutHome
-            onRegisterClick={() => setPage("register")}
-            onLoginClick={() => setPage("login")}
-            onPlayClick={handlePlay}
-          />
-        )
-      )}
+        if (window.ethereum) {
+            window.ethereum.on('accountsChanged', handleAccountsChanged);
+        }
 
-      {page === "register" && (
-        <RegisterPage 
-          onBack={() => setPage("home")} 
-          onRegisterSuccess={() => {
-            checkLoginStatus(); // Refresh login status
-            setPage("home"); // Return to home page
-          }}
-        />
-      )}
+        return () => {
+            if (window.ethereum) {
+                window.ethereum.removeListener('accountsChanged', handleAccountsChanged);
+            }
+        };
+    }, []);
 
-      {page === "login" && (
-        <LoginPage
-          onBack={() => setPage("home")}
-          onLoginSuccess={() => {
-            checkLoginStatus(); // Refresh status after successful login
-            setPage("home");
-          }}
-        />
-      )}
+    // 登录成功后的处理
+    const handleLoginSuccess = async (address) => {
+        try {
+            const { userVaultContract } = getContracts();
+            const info = await userVaultContract.getUserInfo();
+            setUserInfo({
+              username: info.username,
+              balance: info.balance.toString(),
+              frozen: info.frozen,
+            });
+            setIsLoggedIn(true);
+            setUserAddress(address);
+            navigate('/home');
+        } catch(e) {
+            console.error("Failed to fetch user info after login:", e);
+        }
+    };
+    
+    // 登出处理
+    const handleLogout = () => {
+        setIsLoggedIn(false);
+        setUserAddress('');
+        setUserInfo(null);
+        navigate('/');
+    };
 
-      {page === "userInfo" && ( 
-        <UserInfoPage 
-          userInfo={userInfo} 
-          onBack={() => setPage("home")} 
-          onChangePassword={() => setPage("changePassword")}
-          onRecharge={() => setPage("recharge")}
-          onWithdraw={() => setPage("withdraw")}
-        />
-      )}
+    return (
+        <Routes>
+            <Route 
+                path="/" 
+                element={
+                    isLoggedIn ? <Navigate to="/home" /> : 
+                    <LoggedOutHome 
+                        onRegisterClick={() => navigate('/register')}
+                        onLoginClick={() => navigate('/login')}
+                        onPlayClick={() => alert("Please login first")}
+                    />
+                } 
+            />
+            <Route 
+                path="/home" 
+                element={
+                    isLoggedIn ? <LoggedInHome userInfo={userInfo} onLogout={handleLogout} onPlayClick={() => navigate('/game')} onUserInfoClick={() => navigate('/user-info')} /> : 
+                    <Navigate to="/login" />
+                } 
+            />
+            <Route path="/login" element={<LoginPage onLoginSuccess={handleLoginSuccess} onBack={() => navigate('/')} />} />
+            <Route path="/register" element={<RegisterPage onRegisterSuccess={() => navigate('/login')} onBack={() => navigate('/')} />} />
+            <Route path="/change-password" element={isLoggedIn ? <ChangePasswordPage onBack={() => navigate('/user-info')} /> : <Navigate to="/login" />} />
+            <Route path="/user-info" element={isLoggedIn ? <UserInfoPage userInfo={userInfo} onBack={() => navigate('/home')} onChangePassword={() => navigate('/change-password')} onRecharge={() => navigate('/recharge')} onWithdraw={() => navigate('/withdraw')} onLogout={handleLogout} /> : <Navigate to="/login" />} />
+            <Route path="/recharge" element={isLoggedIn ? <RechargePage onBack={() => navigate('/user-info')} /> : <Navigate to="/login" />} />
+            <Route path="/withdraw" element={isLoggedIn ? <WithdrawPage onBack={() => navigate('/user-info')} /> : <Navigate to="/login" />} />
+            <Route path="/game" element={isLoggedIn ? <GamePage onBack={() => navigate('/home')} onSelectGame1={() => navigate('/game1')} /> : <Navigate to="/login" />} />
+            <Route path="/game1" element={isLoggedIn ? <Game1Page onBack={() => navigate('/game')} /> : <Navigate to="/login" />} />
+        </Routes>
+    );
+};
 
-      {page === "changePassword" && (
-        <ChangePasswordPage onBack={() => setPage("userInfo")} /> 
-      )}
 
-      {page === "recharge" && (
-        <RechargePage
-          onBack={() => setPage("userInfo")}
-          onSubmit={(amount) => {
-            alert(`Recharge submitted, amount: ${amount}`);
-          }}
-        />
-      )}
-
-      {page === "withdraw" && (
-        <WithdrawPage
-          onBack={() => setPage("userInfo")}
-          onSubmit={(amount) => {
-            alert(`Withdraw submitted, amount: ${amount}`);
-          }}
-        />
-      )}
-
-      {page === "game" && (
-        <GamePage 
-          onBack={() => setPage("home")} 
-          onSelectGame1={() => setPage("game1")} 
-          onSelectGame2={() => alert("Game 2 coming soon")} 
-        />
-      )}
-
-      {page === "game1" && (
-        <Game1Page onBack={() => setPage("game")} />
-      )}
-      
-    </>
-  );
+const App = () => {
+    return (
+        <Router>
+            <AppContent />
+        </Router>
+    );
 }
 
 export default App;

@@ -1,31 +1,78 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { ethers } from "ethers";
-import { UserVaultABI } from "../contract/contractABI";
-import { CONTRACT_ADDRESS } from "../contract/contractConfig";
+// 移除旧的合约导入
+// import { UserVaultABI } from "../contract/contractABI";
+// import { CONTRACT_ADDRESS } from "../contract/contractConfig";
 import { userInfoBg } from "../backgroundImage";
+
+// 导入新的合约服务
+import { initEthers, getContracts } from "../contract/contractService";
 
 const UserInfoPage = ({ userInfo, onBack, onChangePassword, onLogout, onRecharge, onWithdraw }) => {
   const [loggingOut, setLoggingOut] = useState(false);
+  const [pushingToPool, setPushingToPool] = useState(false);
+  const [currentUserInfo, setCurrentUserInfo] = useState(userInfo);
+
+  // 使用 useEffect 刷新用户信息
+  useEffect(() => {
+    const fetchUserInfo = async () => {
+      try {
+        const { userVaultContract } = await initEthers();
+        const info = await userVaultContract.getUserInfo();
+        setCurrentUserInfo({
+          username: info.username,
+          balance: info.balance.toString(),
+          frozen: info.frozen,
+        });
+      } catch (error) {
+        console.error("Failed to fetch user info:", error);
+      }
+    };
+    fetchUserInfo();
+  }, []);
+
 
   const handleLogout = async () => {
-    if (!window.ethereum) {
-      alert("Please install MetaMask");
-      return;
-    }
     try {
       setLoggingOut(true);
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const signer = provider.getSigner();
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, UserVaultABI, signer);
-      const tx = await contract.logout();
+      const { userVaultContract } = getContracts(); // 直接获取已初始化的实例
+      const tx = await userVaultContract.logout();
       await tx.wait();
       alert("✅ Logged out");
       onLogout?.();
     } catch (err) {
       console.error(err);
-      alert("❌ Logout failed: " + (err.data?.message || err.message));
+      alert("❌ Logout failed: " + (err.reason || err.message));
     } finally {
       setLoggingOut(false);
+    }
+  };
+  
+  const handlePushToPool = async () => {
+    const amount = window.prompt("Enter the amount to transfer to the game pool:");
+    if (!amount || Number(amount) <= 0) {
+      alert("Please enter a valid amount.");
+      return;
+    }
+
+    try {
+      setPushingToPool(true);
+      const { userVaultContract } = getContracts();
+      const tx = await userVaultContract.pushToPool(ethers.parseEther(String(amount)));
+      await tx.wait();
+      alert("✅ Amount transferred to pool successfully!");
+      // 刷新用户信息
+      const info = await userVaultContract.getUserInfo();
+      setCurrentUserInfo({
+        username: info.username,
+        balance: info.balance.toString(),
+        frozen: info.frozen,
+      });
+    } catch (err) {
+      console.error(err);
+      alert("❌ Transfer failed: " + (err.reason || err.message));
+    } finally {
+      setPushingToPool(false);
     }
   };
 
@@ -35,9 +82,9 @@ const UserInfoPage = ({ userInfo, onBack, onChangePassword, onLogout, onRecharge
 
       <h2>User Information</h2>
       <div style={styles.infoBox}>
-        <div><strong>Username:</strong> {userInfo.username}</div>
-        <div><strong>Balance:</strong> {ethers.utils.formatEther(userInfo.balance || "0")} ETH</div>
-        <div><strong>Status:</strong> {userInfo.frozen ? "❌ Frozen" : "✅ Active"}</div>
+        <div><strong>Username:</strong> {currentUserInfo.username}</div>
+        <div><strong>Balance:</strong> {ethers.formatEther(currentUserInfo.balance || "0")} ETH</div>
+        <div><strong>Status:</strong> {currentUserInfo.frozen ? "❌ Frozen" : "✅ Active"}</div>
       </div>
 
       <div style={styles.buttonGroup}>
@@ -49,6 +96,9 @@ const UserInfoPage = ({ userInfo, onBack, onChangePassword, onLogout, onRecharge
         </button>
         <button style={styles.actionButton} onClick={onWithdraw}>
           Withdraw
+        </button>
+        <button style={styles.actionButton} onClick={handlePushToPool} disabled={pushingToPool}>
+          {pushingToPool ? "Transferring..." : "Transfer to Game Pool"}
         </button>
         <button style={styles.actionButton} onClick={handleLogout} disabled={loggingOut}>
           {loggingOut ? "Logging out..." : "Logout"}

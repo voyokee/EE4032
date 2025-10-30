@@ -1,8 +1,12 @@
 import React, { useState } from "react";
-import { ethers } from "ethers";
-import { UserVaultABI } from "../contract/contractABI";
-import { CONTRACT_ADDRESS } from "../contract/contractConfig";
+// 移除旧的合约导入
+// import { ethers } from "ethers";
+// import { UserVaultABI } from "../contract/contractABI";
+// import { CONTRACT_ADDRESS } from "../contract/contractConfig";
 import { changePasswordBg } from "../backgroundImage";
+
+// 导入新的合约服务
+import { initEthers } from "../contract/contractService";
 
 const ChangePasswordPage = ({ onBack }) => {
   const [oldPassword, setOldPassword] = useState("");
@@ -17,20 +21,14 @@ const ChangePasswordPage = ({ onBack }) => {
       return;
     }
 
-    if (!window.ethereum) {
-      setMessage("Please install MetaMask");
-      return;
-    }
-
     try {
       setLoading(true);
       setMessage("");
 
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const signer = provider.getSigner();
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, UserVaultABI, signer);
+      // 使用新的服务获取合约实例
+      const { userVaultContract } = await initEthers();
 
-      const tx = await contract.changePassword(oldPassword, newPassword);
+      const tx = await userVaultContract.changePassword(oldPassword, newPassword);
       await tx.wait();
 
       setMessage("✅ Password changed successfully!");
@@ -39,7 +37,7 @@ const ChangePasswordPage = ({ onBack }) => {
       setConfirmPassword("");
     } catch (err) {
       console.error(err);
-      setMessage("❌ Change failed: " + (err.data?.message || err.message));
+      setMessage("❌ Change failed: " + (err.reason || err.message));
     } finally {
       setLoading(false);
     }

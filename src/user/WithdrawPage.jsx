@@ -1,8 +1,12 @@
 import React, { useState } from "react";
-import { ethers } from "ethers";
-import { UserVaultABI } from "../contract/contractABI";
-import { CONTRACT_ADDRESS } from "../contract/contractConfig";
+import { ethers } from "ethers"; // 保留 ethers 用于 parseEther
+// 移除旧的合约导入
+// import { UserVaultABI } from "../contract/contractABI";
+// import { CONTRACT_ADDRESS } from "../contract/contractConfig";
 import { withdrawBg } from "../backgroundImage";
+
+// 导入新的合约服务
+import { initEthers } from "../contract/contractService";
 
 const WithdrawPage = ({ onBack, onSubmit }) => {
   const [amount, setAmount] = useState("");
@@ -13,25 +17,21 @@ const WithdrawPage = ({ onBack, onSubmit }) => {
       alert("Please enter a valid amount");
       return;
     }
-    if (!window.ethereum) {
-      alert("Please install MetaMask");
-      return;
-    }
-
+    
     try {
       setLoading(true);
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const signer = provider.getSigner();
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, UserVaultABI, signer);
+      // 使用新的服务获取合约实例
+      const { userVaultContract } = await initEthers();
 
-      const tx = await contract.withdraw(ethers.utils.parseEther(String(amount)));
+      // 调用 withdraw 函数，并使用 ethers v6 的方法
+      const tx = await userVaultContract.withdraw(ethers.parseEther(String(amount)));
       await tx.wait();
 
       alert("✅ Withdraw successful");
       onSubmit?.(amount);
     } catch (err) {
       console.error(err);
-      alert("❌ Withdraw failed: " + (err.data?.message || err.message));
+      alert("❌ Withdraw failed: " + (err.reason || err.message));
     } finally {
       setLoading(false);
     }

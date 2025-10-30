@@ -1,9 +1,12 @@
 import React, { useState } from "react";
-import { ethers } from "ethers";
-import { UserVaultABI } from "../contract/contractABI";
-import { CONTRACT_ADDRESS } from "../contract/contractConfig";
+// 移除旧的 ethers 和合约导入
+// import { ethers } from "ethers";
+// import { UserVaultABI } from "../contract/contractABI";
+// import { CONTRACT_ADDRESS } from "../contract/contractConfig";
 import { registerBg } from "../backgroundImage";
 
+// 导入新的合约服务
+import { initEthers } from "../contract/contractService";
 
 function RegisterPage({ onBack, onRegisterSuccess }) {
   const [username, setUsername] = useState("");
@@ -25,18 +28,11 @@ function RegisterPage({ onBack, onRegisterSuccess }) {
     }
 
     try {
-      if (!window.ethereum) {
-        setMessage("Please install MetaMask");
-        return;
-      }
-
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      await provider.send("eth_requestAccounts", []);
-      const signer = provider.getSigner();
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, UserVaultABI, signer);
+      // 使用新的合约服务来初始化连接并获取合约实例
+      const { userVaultContract } = await initEthers();
 
       // Call registration function
-      const tx = await contract.registerUser(username, password);
+      const tx = await userVaultContract.registerUser(username, password);
       setMessage("Transaction sent, waiting for block confirmation...");
       await tx.wait(); // Wait for block confirmation
       setMessage("Registration successful!");
@@ -48,12 +44,10 @@ function RegisterPage({ onBack, onRegisterSuccess }) {
     } catch (err) {
       console.error(err);
 
-      // Handle Solidity revert error messages
-      let errorMsg = err?.data?.message || err?.message || "Registration failed";
-      if (errorMsg.includes("Username already taken")) {
-        setMessage("Username already taken");
-      } else if (errorMsg.includes("User already registered")) {
-        setMessage("You have already registered");
+      // 错误处理逻辑保持不变
+      let errorMsg = err?.data?.message || err?.reason || err?.message || "Registration failed";
+      if (errorMsg.includes("User already registered")) {
+        setMessage("You have already registered with this address");
       } else {
         setMessage(errorMsg);
       }

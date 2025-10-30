@@ -1,10 +1,14 @@
 import React, { useState } from "react";
-import { ethers } from "ethers";  
-import { UserVaultABI } from "../contract/contractABI";
-import { CONTRACT_ADDRESS } from "../contract/contractConfig";
+// 移除旧的 ethers 和合约导入
+// import { ethers } from "ethers";  
+// import { UserVaultABI } from "../contract/contractABI";
+// import { CONTRACT_ADDRESS } from "../contract/contractConfig";
 import { loginBg } from "../backgroundImage";
 
-const LoginPage = ({ onBack }) => {
+// 导入新的合约服务
+import { initEthers } from "../contract/contractService";
+
+const LoginPage = ({ onBack, onLoginSuccess }) => { // 将 onLogin 改回 onLoginSuccess
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -14,25 +18,23 @@ const LoginPage = ({ onBack }) => {
       setLoading(true);
       setErrorMsg("");
 
-      if (!window.ethereum) {
-        setErrorMsg("Please install MetaMask");
-        setLoading(false);
-        return;
-      }
+      // 1. 使用新的服务来获取合约实例和 signer
+      const { userVaultContract, signer } = await initEthers();
 
-      const provider = new ethers.providers.Web3Provider(window.ethereum);
-      const signer = provider.getSigner();
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, UserVaultABI, signer);
-
-      const tx = await contract.login(password);
-      await tx.wait();
+      // 2. 调用合约的 login 函数
+      const tx = await userVaultContract.login(password);
+      await tx.wait(); // 等待交易被打包
 
       alert("Login successful!");
-      onBack(); // Return to home page after successful login (can also redirect to user interface)
+      
+      // 3. 登录成功后，调用 onLoginSuccess 回调并传递用户地址
+      const userAddress = await signer.getAddress();
+      onLoginSuccess(userAddress);
 
     } catch (err) {
       console.error(err);
-      setErrorMsg("Login failed, please check password or if account is registered");
+      const errorReason = err?.reason || "Login failed, please check password or if account is registered";
+      setErrorMsg(errorReason);
     } finally {
       setLoading(false);
     }
